@@ -1,0 +1,26 @@
+{
+  "name": "worknrby",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Worknrby - Hyperlocal back-office job marketplace for Jaipur",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "clean": "turbo run clean && rm -rf node_modules .turbo",
+    "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
+    "seed:dev": "cd apps/api && pnpm seed:dev",
+    "seed:staging": "cd apps/api && pnpm seed:staging",
+    "seed:clear": "cd apps/api && pnpm seed:clear"
+  },
+  "devDependencies": {
+    "prettier": "^3.2.5",
+    "turbo": "^2.0.0",
+    "typescript": "^5.4.5"
+  },
+  "packageManager": "pnpm@9.0.0",
+  "engines": {
+    "node": ">=22 <23"
+  }
+}

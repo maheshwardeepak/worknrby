@@ -1,0 +1,951 @@
+// ============================================
+// Worknrby Prisma Schema
+// PostgreSQL + PostGIS for geospatial queries
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --------------------------------------------
+// Enums
+// --------------------------------------------
+
+enum AccountType {
+  jobseeker
+  employer
+}
+
+enum UserStatus {
+  active
+  suspended
+  banned
+}
+
+enum JobStatus {
+  active
+  paused
+  closed
+}
+
+enum PausedReason {
+  employer
+  auto_expire
+  no_credits
+  admin
+}
+
+enum ClosedReason {
+  employer
+  auto
+  admin
+  repost
+}
+
+enum ExperienceRequired {
+  fresher
+  one_to_two @map("1-2")
+  two_to_five @map("2-5")
+  any
+}
+
+enum GenderPreference {
+  any
+  male
+  female
+}
+
+enum ApplicationStatus {
+  applied
+  viewed
+  unlocked
+  hired
+  rejected
+  withdrawn
+}
+
+enum ContactMethod {
+  call
+  whatsapp
+}
+
+enum EmployerAction {
+  hired
+  rejected
+}
+
+enum SalaryMatch {
+  match
+  seeker_high
+  seeker_low
+}
+
+enum CreditTransactionType {
+  unlock_applicant
+  unlock_candidate
+  free_quota
+  expired
+  refund
+}
+
+enum PaymentStatus {
+  created
+  authorized
+  captured
+  failed
+  refunded
+}
+
+enum ReportType {
+  job
+  seeker
+  employer
+}
+
+enum ReporterType {
+  seeker
+  employer
+}
+
+enum ReportSeverity {
+  low
+  medium
+  high
+}
+
+enum ReportStatus {
+  pending
+  reviewing
+  resolved
+  dismissed
+}
+
+enum NotificationType {
+  new_match
+  new_application
+  application_viewed
+  application_unlocked
+  application_hired
+  job_expiring
+  job_paused
+  job_closed
+  credit_expiring
+  credit_expired
+  free_quota_reset
+  report_resolved
+  daily_digest
+  weekly_summary
+}
+
+enum AvailabilityStatus {
+  immediate
+  within_7_days
+  within_15_days
+  within_30_days
+  not_sure
+}
+
+enum KycProvider {
+  hyperverge
+  idfy
+}
+
+enum GstStatus {
+  Active
+  Cancelled
+  Suspended
+}
+
+enum AdminRole {
+  super_admin
+  moderator
+  support_agent
+  finance_admin
+}
+
+// --------------------------------------------
+// Models
+// --------------------------------------------
+
+model User {
+  id             String       @id @default(uuid())
+  phone          String       @unique
+  email          String?      @unique
+  phoneVerified  Boolean      @default(false)
+  emailVerified  Boolean      @default(false)
+  accountType    AccountType
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  lastActiveAt   DateTime?
+  status         UserStatus   @default(active)
+  healthScore    Int          @default(100)
+  isDummyData    Boolean      @default(false)
+  dummyBatchId   String?
+
+  seekerProfile  SeekerProfile?
+  employerProfile EmployerProfile?
+  seekerAddresses SeekerAddress[]
+  reportsMade    Report[]     @relation("ReportMaker")
+  notifications  Notification[]
+
+  @@index([phone])
+  @@index([email])
+  @@index([accountType])
+  @@index([isDummyData, dummyBatchId])
+}
+
+model SeekerProfile {
+  id                          String             @id @default(uuid())
+  userId                      String             @unique
+  user                        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Identity
+  fullName                    String
+  kycVerified                 Boolean            @default(false)
+  kycRefHash                  String?            @unique
+  kycProvider                 KycProvider?
+  kycVerifiedAt               DateTime?
+  kycFailedReason             String?
+  kycRetryCount               Int                @default(0)
+  kycSupportReview            Boolean            @default(false)
+  kycSupportReviewNote        String?
+  kycSupportReviewAt          DateTime?
+  kycProviderIssueEscalated   Boolean            @default(false)
+  kycProviderIssueNote        String?
+  kycProviderIssueEscalatedAt DateTime?
+  
+  // Location (stored as PostGIS Geography Point via raw SQL)
+  latitude                    Float
+  longitude                   Float
+  areaName                    String?
+  locationSetAt               DateTime?
+  
+  // Professional
+  expectedSalaryMin           Int?
+  expectedSalaryMax           Int?
+  totalExperienceMonths       Int                @default(0)
+  
+  // Status
+  activelyLooking             Boolean            @default(true)
+  profileComplete             Boolean            @default(false)
+  
+  // V1 UX Features
+  availabilityStatus          AvailabilityStatus @default(not_sure)
+  availabilityUpdatedAt       DateTime?
+  profileStrengthScore        Int                @default(0)
+  profileStrengthLabel        String             @default("Incomplete")
+  profileStrengthCalculatedAt DateTime?
+  isDummyData                 Boolean            @default(false)
+  dummyBatchId                String?
+  
+  createdAt                   DateTime           @default(now())
+  updatedAt                   DateTime           @updatedAt
+  
+  skills                      SeekerSkill[]
+  experiences                 SeekerExperience[]
+  education                   SeekerEducation[]
+  applications                Application[]
+  savedJobs                   SavedJob[]
+  matchedCandidates           MatchedCandidate[]
+  reports                     Report[]           @relation("SeekerReports")
+
+  @@index([latitude, longitude])
+  @@index([kycRefHash])
+  @@index([activelyLooking])
+  @@index([isDummyData, dummyBatchId])
+}
+
+model SeekerAddress {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label        String
+  addressLine1 String
+  addressLine2 String?
+  landmark     String?
+  area         String
+  city         String
+  state        String
+  country      String   @default("India")
+  pincode      String?
+  latitude     Float?
+  longitude    Float?
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, isPrimary])
+}
+
+model SeekerSkill {
+  id        String   @id @default(uuid())
+  seekerId  String
+  seeker    SeekerProfile @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+  skillId   String
+  skill     Skill    @relation(fields: [skillId], references: [id])
+  selfRated Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([seekerId, skillId])
+  @@index([skillId])
+}
+
+model SeekerExperience {
+  id              String        @id @default(uuid())
+  seekerId        String
+  seeker          SeekerProfile @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+  designation     String
+  companyName     String
+  durationMonths  Int
+  isCurrent       Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+
+  @@index([seekerId])
+}
+
+model SeekerEducation {
+  id          String        @id @default(uuid())
+  seekerId    String
+  seeker      SeekerProfile @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+  degree      String
+  institution String?
+  year        Int?
+  createdAt   DateTime      @default(now())
+
+  @@index([seekerId])
+}
+
+model EmployerProfile {
+  id                          String   @id @default(uuid())
+  userId                      String   @unique
+  user                        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Company (auto-filled from primary GST)
+  companyName                 String
+  companyAlias                String?
+  
+  // Contact
+  contactName                 String
+  contactEmail                String?
+  
+  // Credits
+  freeQuotaRemaining          Int      @default(10)
+  freeQuotaResetDate          DateTime
+  
+  // V1 UX Features - Response Time
+  responseTimeMinutes         Int?
+  responseTimeLabel           String?
+  responseTimeCalculatedAt    DateTime?
+  
+  // V1 UX Features - Hiring Checklist
+  checklistCollapsed          Boolean  @default(false)
+  checklistCompletedAt        DateTime?
+  isDummyData                 Boolean  @default(false)
+  dummyBatchId                String?
+  
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+  
+  gstNumbers                  EmployerGst[]
+  locations                   EmployerLocation[]
+  jobs                        Job[]
+  creditPacks                 CreditPack[]
+  creditTransactions          CreditTransaction[]
+  payments                    Payment[]
+  reports                     Report[] @relation("EmployerReports")
+
+  @@index([userId])
+  @@index([isDummyData, dummyBatchId])
+}
+
+model EmployerGst {
+  id          String            @id @default(uuid())
+  employerId  String
+  employer    EmployerProfile   @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  gstNumber   String            @unique
+  legalName   String
+  tradeName   String?
+  companyType String?
+  gstStatus   GstStatus
+  verified    Boolean           @default(false)
+  verifiedAt  DateTime?
+  verificationSummary Json?
+  lastVerificationAt DateTime?
+  suspicious  Boolean           @default(false)
+  suspiciousReason String?
+  suspiciousMarkedBy String?
+  suspiciousMarkedAt DateTime?
+  isPrimary   Boolean           @default(false)
+  createdAt   DateTime          @default(now())
+  
+  locations   EmployerLocation[]
+
+  @@index([employerId])
+  @@index([gstNumber])
+  @@index([suspicious])
+}
+
+model EmployerLocation {
+  id         String          @id @default(uuid())
+  employerId String
+  employer   EmployerProfile @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  gstId      String
+  gst        EmployerGst     @relation(fields: [gstId], references: [id])
+  label      String
+  latitude   Float
+  longitude  Float
+  areaName   String?
+  address    String?
+  createdAt  DateTime        @default(now())
+  
+  jobs       Job[]
+
+  @@index([employerId])
+  @@index([gstId])
+  @@index([latitude, longitude])
+}
+
+model SkillCategory {
+  id           String             @id @default(uuid())
+  name         String
+  slug         String             @unique
+  displayOrder Int
+  isActive     Boolean            @default(true)
+  
+  subcategories SkillSubcategory[]
+  skills       Skill[]
+  jobs         Job[]
+
+  @@index([slug])
+  @@index([isActive])
+}
+
+model SkillSubcategory {
+  id         String        @id @default(uuid())
+  categoryId String
+  category   SkillCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name       String
+  slug       String?
+  displayOrder Int
+  
+  skills     Skill[]
+
+  @@index([categoryId])
+}
+
+model Skill {
+  id             String           @id @default(uuid())
+  subcategoryId  String
+  subcategory    SkillSubcategory @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
+  categoryId     String
+  category       SkillCategory    @relation(fields: [categoryId], references: [id])
+  name           String
+  slug           String           @unique
+  isActive       Boolean          @default(true)
+  
+  seekerSkills   SeekerSkill[]
+  jobSkills      JobSkill[]
+  equivalences   SkillEquivalence[] @relation("SkillEquivalenceSource")
+  equivalentTo   SkillEquivalence[] @relation("SkillEquivalenceTarget")
+
+  @@index([slug])
+  @@index([categoryId])
+  @@index([isActive])
+}
+
+model SkillEquivalence {
+  id              String @id @default(uuid())
+  skillId         String
+  skill           Skill  @relation("SkillEquivalenceSource", fields: [skillId], references: [id], onDelete: Cascade)
+  equivalentSkillId String
+  equivalentSkill Skill  @relation("SkillEquivalenceTarget", fields: [equivalentSkillId], references: [id])
+  similarityScore Float  // 0-1
+
+  @@unique([skillId, equivalentSkillId])
+  @@index([skillId])
+}
+
+model Job {
+  id              String            @id @default(uuid())
+  employerId      String
+  employer        EmployerProfile   @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  locationId      String
+  location        EmployerLocation  @relation(fields: [locationId], references: [id])
+  
+  // Job Details
+  title           String
+  categoryId      String
+  category        SkillCategory     @relation(fields: [categoryId], references: [id])
+  salaryMin       Int
+  salaryMax       Int
+  experienceRequired ExperienceRequired
+  workingHoursStart String          // "09:30"
+  workingHoursEnd   String          // "18:30"
+  workingDays     Int[]             // [1,2,3,4,5,6] Mon-Sat
+  genderPreference GenderPreference @default(any)
+  notes           String?
+  
+  // Location (denormalized for query speed)
+  latitude        Float
+  longitude       Float
+  areaName        String?
+  
+  // State Machine
+  status          JobStatus         @default(active)
+  pausedReason    PausedReason?
+  day13WarningSentAt DateTime?
+  activeCycleId   String?
+  publishedAt     DateTime?
+  autoPauseAt     DateTime?
+  autoCloseAt     DateTime?
+  closedAt        DateTime?
+  closedReason    ClosedReason?
+  lastActivatedAt DateTime?
+  
+  // Immutable after publish
+  isPublished     Boolean           @default(false)
+  
+  // Anti-gaming
+  repostCount     Int               @default(0)
+  repostWindowStart DateTime?
+  
+  // Manual pause tracking (manual pauses don't trigger auto-close)
+  isManuallyPaused Boolean          @default(false)
+  
+  // Duplicate detection hash (computed from employerId, categoryId, lat, lng, title fingerprint)
+  duplicateHash   String?
+  repostOfJobId   String?
+  repostOfJob     Job?              @relation("JobReposts", fields: [repostOfJobId], references: [id])
+  reposts         Job[]             @relation("JobReposts")
+  duplicateOfJobId String?
+  duplicateOfJob  Job?              @relation("JobDuplicates", fields: [duplicateOfJobId], references: [id])
+  duplicates      Job[]             @relation("JobDuplicates")
+  
+  // Last repost timestamp for cooldown tracking
+  lastRepostAt    DateTime?
+  
+  // Cooldown status for repost blocking
+  repostCooldownUntil DateTime?
+  repostBlocked   Boolean           @default(false)
+  repostBlockReason String?         // "admin_review", "spam_detected", etc.
+  isDummyData     Boolean           @default(false)
+  dummyBatchId    String?
+  
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  
+  skills          JobSkill[]
+  applications    Application[]
+  savedBy         SavedJob[]
+  matchedCandidates MatchedCandidate[]
+  reports         Report[]          @relation("JobReports")
+  creditTransactions CreditTransaction[]
+
+  @@index([employerId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([latitude, longitude])
+  @@index([publishedAt])
+  @@index([duplicateHash])
+  @@index([repostCooldownUntil])
+  @@index([isDummyData, dummyBatchId])
+}
+
+model JobSkill {
+  id       String @id @default(uuid())
+  jobId    String
+  job      Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  skillId  String
+  skill    Skill  @relation(fields: [skillId], references: [id])
+  isRequired Boolean @default(true)
+
+  @@unique([jobId, skillId])
+  @@index([skillId])
+}
+
+model Application {
+  id              String            @id @default(uuid())
+  jobId           String
+  job             Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  seekerId        String
+  seeker          SeekerProfile     @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+  
+  // Match Data (snapshot at time of application)
+  matchScore      Float
+  distanceMeters  Int
+  
+  // Status
+  status          ApplicationStatus @default(applied)
+  
+  // Employer Actions
+  unlockedAt      DateTime?
+  contactedAt     DateTime?
+  contactMethod   ContactMethod?
+  employerAction  EmployerAction?
+  employerActionAt DateTime?
+  
+  // Salary Remark
+  salaryMatch     SalaryMatch
+  isDummyData     Boolean            @default(false)
+  dummyBatchId    String?
+  
+  appliedAt       DateTime          @default(now())
+
+  @@unique([jobId, seekerId])
+  @@index([jobId])
+  @@index([seekerId])
+  @@index([status])
+  @@index([isDummyData, dummyBatchId])
+}
+
+model SavedJob {
+  id        String        @id @default(uuid())
+  seekerId  String
+  seeker    SeekerProfile @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+  jobId     String
+  job       Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  savedAt   DateTime      @default(now())
+
+  @@unique([seekerId, jobId])
+  @@index([seekerId])
+  @@index([jobId])
+}
+
+model MatchedCandidate {
+  id              String        @id @default(uuid())
+  jobId           String
+  job             Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  seekerId        String
+  seeker          SeekerProfile @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+  
+  matchScore      Float
+  distanceMeters  Int
+  salaryMatch     SalaryMatch
+  matchedSkills   String[]      @default([])
+  missingSkills   String[]      @default([])
+  
+  // Employer unlock
+  isUnlocked      Boolean       @default(false)
+  unlockedAt      DateTime?
+  contactedAt     DateTime?
+  contactMethod   ContactMethod?
+  employerAction  EmployerAction?
+  employerActionAt DateTime?
+  
+  matchedAt       DateTime      @default(now())
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([jobId, seekerId])
+  @@index([jobId])
+  @@index([seekerId])
+  @@index([matchScore])
+}
+
+model CreditPack {
+  id              String   @id @default(uuid())
+  employerId      String
+  employer        EmployerProfile @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  
+  creditsPurchased Int
+  creditsRemaining Int
+  amountPaid      Int      // INR in paise
+  
+  purchasedAt     DateTime @default(now())
+  expiresAt       DateTime
+  
+  transactions    CreditTransaction[]
+
+  @@index([employerId])
+  @@index([expiresAt])
+}
+
+model CreditTransaction {
+  id          String                @id @default(uuid())
+  employerId  String
+  employer    EmployerProfile       @relation(fields: [employerId], references: [id])
+  packId      String?
+  pack        CreditPack?           @relation(fields: [packId], references: [id])
+  
+  type        CreditTransactionType
+  credits     Int                   // positive = earned, negative = spent
+  reason      String?
+  adminActor  String?
+  
+  // Reference
+  jobId       String?
+  job         Job?                  @relation(fields: [jobId], references: [id])
+  seekerId    String?
+  applicationId String?
+  
+  createdAt   DateTime              @default(now())
+
+  @@index([employerId])
+  @@index([packId])
+  @@index([createdAt])
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  employerId      String
+  employer        EmployerProfile @relation(fields: [employerId], references: [id])
+  creditPackId    String
+  
+  amount          Int           // INR in paise
+  currency        String        @default("INR")
+  
+  // Razorpay
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  razorpaySignature String?
+  
+  status          PaymentStatus @default(created)
+  webhookStatus   String?
+  webhookLastError String?
+  webhookRetryCount Int         @default(0)
+  reconciledAt    DateTime?
+  reconciledBy    String?
+  reconciliationNote String?
+  
+  createdAt       DateTime      @default(now())
+  capturedAt      DateTime?
+
+  @@index([employerId])
+  @@index([razorpayOrderId])
+  @@index([status])
+}
+
+model Report {
+  id              String        @id @default(uuid())
+  
+  // Reporter
+  reporterType    ReporterType
+  reporterUserId  String
+  reporter        User          @relation("ReportMaker", fields: [reporterUserId], references: [id])
+  
+  // Reported entity (use separate FKs for each target type)
+  reportedType    ReportType
+  reportedJobId   String?
+  reportedJob     Job?          @relation("JobReports", fields: [reportedJobId], references: [id], onDelete: Cascade)
+  reportedSeekerId String?
+  reportedSeeker  SeekerProfile? @relation("SeekerReports", fields: [reportedSeekerId], references: [id], onDelete: Cascade)
+  reportedEmployerId String?
+  reportedEmployer EmployerProfile? @relation("EmployerReports", fields: [reportedEmployerId], references: [id], onDelete: Cascade)
+  
+  // Report details
+  reason          String
+  details         String?
+  
+  // AI triage
+  severity        ReportSeverity
+  aiClassification String?
+  aiActionTaken   String?
+  
+  // Resolution
+  status          ReportStatus  @default(pending)
+  resolvedBy      String?       // 'ai' or 'admin'
+  resolutionNote  String?
+  assignedAdminUserId String?
+  assignedAdminUser   AdminUser? @relation(fields: [assignedAdminUserId], references: [id], onDelete: SetNull)
+  assignedAdminUsername String?
+  assignmentNote   String?
+  assignedAt       DateTime?
+  escalated        Boolean      @default(false)
+  escalatedBy      String?
+  escalationReason String?
+  escalatedAt      DateTime?
+  
+  createdAt       DateTime      @default(now())
+  resolvedAt      DateTime?
+
+  @@index([reporterUserId])
+  @@index([reportedJobId])
+  @@index([reportedSeekerId])
+  @@index([reportedEmployerId])
+  @@index([status])
+  @@index([severity])
+  @@index([assignedAdminUserId])
+  @@index([escalated])
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  type        NotificationType
+  title       String
+  body        String
+  
+  // Reference
+  referenceType String?
+  referenceId   String?
+  
+  // Delivery
+  pushSent      Boolean        @default(false)
+  pushSentAt    DateTime?
+  whatsappSent  Boolean        @default(false)
+  whatsappSentAt DateTime?
+  
+  read          Boolean        @default(false)
+  readAt        DateTime?
+  
+  createdAt     DateTime       @default(now())
+
+  @@index([userId])
+  @@index([read])
+  @@index([createdAt])
+}
+
+model AdminUser {
+  id              String             @id @default(uuid())
+  username        String             @unique
+  email           String?            @unique
+  role            AdminRole
+  passwordHash    String
+  active          Boolean            @default(true)
+  lastLoginAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  loginHistory    AdminLoginHistory[]
+  auditLogs       AdminAuditLog[]
+  notes           AdminNote[]
+  assignedReports Report[]
+  exportJobs      AdminExportJob[]
+  notifications   AdminNotification[]
+}
+
+model AdminLoginHistory {
+  id              String      @id @default(uuid())
+  adminUserId     String?
+  adminUser       AdminUser?  @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  username        String
+  success         Boolean
+  reason          String?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime    @default(now())
+
+  @@index([adminUserId])
+  @@index([username])
+  @@index([createdAt])
+}
+
+model AdminAuditLog {
+  id              String      @id @default(uuid())
+  adminUserId     String?
+  adminUser       AdminUser?  @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  adminUsername   String
+  adminRole       String
+  action          String
+  entityType      String
+  entityId        String?
+  oldValue        Json?
+  newValue        Json?
+  reason          String?
+  metadata        Json?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime    @default(now())
+
+  @@index([adminUserId])
+  @@index([adminUsername])
+  @@index([action])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+}
+
+model AdminNote {
+  id              String      @id @default(uuid())
+  adminUserId     String?
+  adminUser       AdminUser?  @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  adminUsername   String
+  adminRole       String
+  entityType      String
+  entityId        String
+  note            String
+  visibility      String      @default("internal")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([adminUserId])
+  @@index([adminUsername])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+}
+
+model AdminExportJob {
+  id                String      @id @default(uuid())
+  requestedByAdminUserId String?
+  requestedByAdminUser   AdminUser? @relation(fields: [requestedByAdminUserId], references: [id], onDelete: SetNull)
+  requestedByUsername String
+  requestedByRole   String
+  entityType        String
+  masked            Boolean     @default(true)
+  filters           Json?
+  status            String      @default("pending")
+  rowCount          Int?
+  fileName          String?
+  fileMimeType      String?     @default("text/csv")
+  fileContent       String?
+  failureReason     String?
+  completedAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@index([requestedByAdminUserId])
+  @@index([requestedByUsername])
+  @@index([entityType])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model AdminNotification {
+  id                String      @id @default(uuid())
+  adminUserId       String?
+  adminUser         AdminUser?  @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  targetRole        String?
+  type              String
+  severity          String      @default("info")
+  title             String
+  message           String
+  entityType        String?
+  entityId          String?
+  read              Boolean     @default(false)
+  readAt            DateTime?
+  createdAt         DateTime    @default(now())
+
+  @@index([adminUserId])
+  @@index([targetRole])
+  @@index([type])
+  @@index([severity])
+  @@index([read])
+  @@index([createdAt])
+}
+
+model GstBlacklist {
+  id              String      @id @default(uuid())
+  gstNumber       String      @unique
+  reason          String?
+  status          String      @default("active")
+  notes           String?
+  addedByAdminId  String?
+  addedByAdminUsername String?
+  addedAt         DateTime    @default(now())
+  removedByAdminId String?
+  removedByAdminUsername String?
+  removedAt       DateTime?
+
+  @@index([gstNumber])
+  @@index([status])
+  @@index([addedAt])
+}

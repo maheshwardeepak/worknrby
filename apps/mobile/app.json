@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Worknrby",
+    "slug": "worknrby",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.worknrby.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Worknrby needs your location to find jobs near you.",
+        "NSCameraUsageDescription": "Worknrby needs camera access for KYC verification."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "package": "com.worknrby.app",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-location",
+      "expo-secure-store"
+    ],
+    "scheme": "worknrby"
+  }
+}

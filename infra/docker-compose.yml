@@ -1,0 +1,123 @@
+services:
+  # --------------------------------------------
+  # PostgreSQL with PostGIS
+  # --------------------------------------------
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: worknrby-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-worknrby}
+      POSTGRES_USER: ${POSTGRES_USER:-worknrby}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-worknrby}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-worknrby} -d ${POSTGRES_DB:-worknrby}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - worknrby-network
+
+  # --------------------------------------------
+  # Redis (for caching, sessions, queues)
+  # --------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: worknrby-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - worknrby-network
+
+  # --------------------------------------------
+  # MinIO (S3-compatible object storage for local dev)
+  # --------------------------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: worknrby-minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - worknrby-network
+
+  # --------------------------------------------
+  # Worknrby API
+  # --------------------------------------------
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    container_name: worknrby-api
+    env_file:
+      - ../.env
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-3000}
+      # Always use the in-compose Postgres host (do not inherit localhost:5433 from host .env)
+      DATABASE_URL: postgresql://${POSTGRES_USER:-worknrby}:${POSTGRES_PASSWORD:-worknrby}@postgres:5432/${POSTGRES_DB:-worknrby}?schema=public
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      JWT_ACCESS_TOKEN_EXPIRES_IN: ${JWT_ACCESS_TOKEN_EXPIRES_IN:-15m}
+      JWT_REFRESH_TOKEN_EXPIRES_IN: ${JWT_REFRESH_TOKEN_EXPIRES_IN:-30d}
+      # Required for production bootstrap (browser uses nginx same-origin; set real origins for public deploy)
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8081,http://localhost:5173}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-change-me-razorpay-webhook-secret}
+      ENABLE_REDIS_OTP: ${ENABLE_REDIS_OTP:-false}
+      ENABLE_INMEMORY_OTP: ${ENABLE_INMEMORY_OTP:-true}
+      ENABLE_DEV_OTP_DEBUG: ${ENABLE_DEV_OTP_DEBUG:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - worknrby-network
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    container_name: worknrby-web
+    ports:
+      - "8081:80"
+    depends_on:
+      - api
+    networks:
+      - worknrby-network
+    restart: unless-stopped
+
+networks:
+  worknrby-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
